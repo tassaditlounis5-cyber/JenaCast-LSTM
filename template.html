@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JenaCast · Prévisions horaires</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;background:#edf2f3;color:#142d44;font:16px system-ui;max-width:1120px;padding:4%}
+header,section{background:white;border-radius:18px;padding:26px 32px;margin-bottom:14px}
+header{background:#112e44;color:white}small{font-weight:700;letter-spacing:2px;color:#77e5cc}
+h1{font-size:clamp(26px,4vw,40px);margin:12px 0 5px;letter-spacing:-1px}
+p{margin:6px 0;line-height:1.55}header p{color:#c7dce8}
+.row{display:flex;flex-wrap:wrap;gap:15px;align-items:center;justify-content:space-between}
+strong{font-size:26px;display:block;margin-top:6px}em{color:#007862;font-style:normal}
+button,input{font:inherit;border:1px solid #ccd7dd;border-radius:8px;background:white;color:inherit;padding:8px;cursor:pointer}
+button:hover{background:#dff8f1}svg{width:100%;touch-action:pan-y}#info{background:#edf5f7;padding:12px;border-radius:8px;font-size:14px}
+footer{font-size:14px;color:#455b69}b{font-size:14px}
+@media(max-width:600px){header,section{padding:16px}strong{font-size:21px}.row{gap:10px}body{font-size:14px}}
+</style>
+<header><small>JENACAST &nbsp; / &nbsp; JENA, ALLEMAGNE</small><h1>La température dans une heure</h1>
+<p>Chaque prévision utilise les dernières observations disponibles. Explorez le test de 2016, heure par heure.</p></header>
+<section class="row" id="metrics"></section>
+<section><div class="row"><label>Début des 72 h &nbsp;<input id="start" type="date" value="2016-06-14" min="2016-01-01" max="2016-12-29"></label>
+<button id="peak">Voir la plus grande erreur ↗</button></div>
+<p><b>● Mesure</b> &nbsp; <b style="color:#008975">● LSTM</b> &nbsp; <b style="color:#b65720">┄ Persistance</b></p>
+<svg id="chart" role="img" aria-label="Température observée et deux prévisions sur trois jours"></svg>
+<div id="info" aria-live="polite"></div>
+<p id="period"></p></section>
+<footer>La persistance reprend la dernière mesure. La MAE est la moyenne des erreurs absolues. Les interruptions correspondent à des fenêtres exclues. Les heures suivent l’horloge du fichier source.</footer>
+<script>
+const data=DATA_HERE;
+const $=id=>document.getElementById(id);
+const fmt=(n,k=2)=>n.toFixed(k).replace('.',',');
+const mae=(a,j)=>a.reduce((v,r)=>v+Math.abs(r[1]-r[j]),0)/a.length;
+const worst=data.reduce((a,b)=>mae([a],2)>mae([b],2)?a:b);
+$('metrics').innerHTML=['Prévisions|'+data.length.toLocaleString('fr-FR'),'MAE du LSTM|'+fmt(mae(data,2),3)+' °C','MAE de persistance|'+fmt(mae(data,3),3)+' °C','Réduction de la MAE|<em>'+fmt(100*(1-mae(data,2)/mae(data,3)),1)+' %</em>'].map(x=>'<div>'+x.replace('|','<strong>')+'</strong></div>').join('');
+const chart=$('chart'), date=$('start'), hour=3600000;
+function draw(focus=0){
+ const base=Date.parse(date.value+'T00:00Z');
+ if(!Number.isFinite(base)||!date.validity.valid)return;
+ const rows=data.filter(r=>r[0]>=base&&r[0]<base+72*hour);
+ const w=chart.clientWidth,h=290;
+ chart.setAttribute('viewBox','0 0 '+w+' '+h);
+ if(!rows.length){chart.innerHTML='';$('info').textContent='Aucune observation disponible';$('period').textContent='';return}
+ const values=rows.flatMap(r=>r.slice(1)),lo=Math.floor(Math.min(...values)),hi=Math.ceil(Math.max(...values));
+ const X=t=>42+(w-58)*(t-base)/(71*hour),Y=v=>252-223*(v-lo)/(hi-lo);
+ let svg='';
+ for(let i=0;i<=4;i++){
+  let v=lo+(hi-lo)*i/4;
+  svg+='<path stroke="#e2eaed" d="M40 '+Y(v)+'H'+w+'"/><text y="'+(Y(v)+4)+'" font-size="12" fill="#536778">'+fmt(v,1)+'°</text>';
+ }
+ for(let i=0;i<3;i++)svg+='<text font-size="13" fill="#536778" y="278" x="'+X(base+i*24*hour)+'">'+new Date(base+i*24*hour).toLocaleDateString('fr-FR',{day:'numeric',month:'short',timeZone:'UTC'})+'</text>';
+ for(let j of [3,1,2]){
+  let path=rows.map((r,i)=>(i&&r[0]-rows[i-1][0]===hour?'L':'M')+X(r[0])+' '+Y(r[j])).join(' ');
+  svg+='<path fill="none" stroke-width="'+(j===3?1.6:2.5)+'" stroke="'+['','#142d44','#008975','#d87939'][j]+'" stroke-dasharray="'+(j===3?'5 4':'none')+'" d="'+path+'"/>';
+ }
+ chart.innerHTML=svg+'<path id="marker" stroke="#536778" stroke-dasharray="3 3"/>';
+ function show(r){
+  $('marker').setAttribute('d','M'+X(r[0])+' 15V255');
+  $('info').textContent=new Date(r[0]).toLocaleString('fr-FR',{timeZone:'UTC',dateStyle:'medium',timeStyle:'short'})+'   ·   Mesure '+fmt(r[1])+' °C   ·   LSTM '+fmt(r[2])+' °C   ·   Persistance '+fmt(r[3])+' °C   ·   Erreur absolue du LSTM '+fmt(Math.abs(r[1]-r[2]))+' °C';
+ }
+ show(rows.find(r=>r[0]===focus)||rows[0]);
+ chart.onpointermove=e=>{let x=e.clientX-chart.getBoundingClientRect().left;show(rows.reduce((a,b)=>Math.abs(X(a[0])-x)<Math.abs(X(b[0])-x)?a:b))};
+ $('period').textContent=rows.length+' prévisions sur 72 h · MAE locale du LSTM '+fmt(mae(rows,2))+' °C';
+}
+date.onchange=()=>draw();
+$('peak').onclick=()=>{date.value=new Date(worst[0]-24*hour).toISOString().slice(0,10);draw(worst[0])};
+window.onresize=()=>draw();draw();
+</script></html>
